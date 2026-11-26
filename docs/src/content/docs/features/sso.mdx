@@ -63,6 +63,7 @@ Settings live under **Settings → SSO** (admin-only). All providers share the s
 | `allow_auto_create` | — | If on, unknown users get an account on first SSO login. See below. |
 | `default_role` | — | Role **name** assigned to auto-created users. Defaults to `agent`. Must be a real role for the org (look it up under **Settings → Roles**). |
 | `allowed_domains` | — | Comma-separated email domains, e.g. `acme.com,acme.co.in`. Empty = any domain accepted. |
+| `display_name` | custom only | Login button label, shown as "Sign in with \<label\>". Empty shows "Custom SSO". Up to 100 characters. |
 | `auth_url` | custom only | OAuth 2.0 authorization endpoint. |
 | `token_url` | custom only | OAuth 2.0 token endpoint. |
 | `user_info_url` | custom only | OIDC userinfo endpoint. Must return `sub` (or `id`), `email`, and `name` (or `preferred_username`). |
@@ -77,6 +78,17 @@ https://<your-host>/api/auth/sso/{provider}/callback
 
 Replace `{provider}` with `google`, `microsoft`, `github`, `facebook`, or `custom`. If you serve Whatomate at a sub-path (`server.base_path = "/whatomate"`), include it: `https://example.com/whatomate/api/auth/sso/google/callback`.
 
+The SSO settings page shows the exact URL the server sends to the provider; copy it from there.
+
+If Whatomate runs behind a reverse proxy, set `server.public_url` (or `WHATOMATE_SERVER__PUBLIC_URL`) to the address users reach it at:
+
+```toml
+[server]
+public_url = "https://chat.example.com"
+```
+
+Without it, the host comes from the request's `Host` header, which is the internal address when the proxy doesn't pass the original host through. Put only the scheme and host in `public_url`; a sub-path goes in `server.base_path`.
+
 <Aside type="caution">
   The provider must use HTTPS for redirect URIs in production. HTTP is only allowed when `app.environment = "development"`.
 </Aside>
@@ -90,7 +102,7 @@ Two operating modes, controlled by `allow_auto_create`:
 Only users whose email already exists in the system can sign in via SSO. Unknown emails are rejected with "User not found. Contact your administrator." This is the recommended mode for production — it pairs SSO convenience with explicit user provisioning.
 
 Workflow:
-1. Admin creates the user under **Settings → Members** (or invites via the UI).
+1. Admin creates the user under **Settings → Members** (or invites via the UI). The password is optional: leave it blank for users who should only sign in with SSO.
 2. User signs in with their SSO provider for the first time. The user record is matched by email and the SSO provider/ID are stored on the user for future logins.
 
 ### Auto-create (`allow_auto_create = true`)
@@ -98,6 +110,15 @@ Workflow:
 Any user who completes SSO is automatically given an account in this organization with the role specified by `default_role`, **provided** their email domain matches `allowed_domains` (if set).
 
 This is convenient for closed environments — e.g. a Google Workspace tenant where every `@acme.com` email is a trusted employee. **Always pair with `allowed_domains` when enabling**, otherwise anyone with a valid Google/GitHub/etc. account can self-provision into your org.
+
+## Require SSO
+
+Turn on **Require SSO** on the SSO settings page to stop members signing in with a password. Once the organization has an enabled provider, password login answers "This account must sign in with SSO" for everyone except:
+
+- users with the organization's **admin** role, so someone can still get in if the provider is down
+- super admins
+
+The check runs only after a correct password, so it doesn't tell someone guessing passwords whether an account exists or is SSO-only. Sessions that already exist stay valid until they expire.
 
 ## Per-organization, not global
 
@@ -116,6 +137,7 @@ Every SSO config is scoped to an organization. A few consequences worth understa
 | **Brute force on callback** | `rate_limit.sso_max_attempts` (default 10/min/IP) caps both `init` and `callback`. Set `rate_limit.trust_proxy = true` if behind a reverse proxy. |
 | **Domain spoofing** | Use `allowed_domains` when `allow_auto_create` is on. |
 | **Disabled accounts** | Users with `is_active = false` are rejected at the end of the SSO flow. |
+| **Provider URLs pointing at internal services** | The token and user info calls refuse private and reserved addresses unless listed in `server.outbound_allow_cidrs`. |
 
 ## Custom OIDC Providers
 
@@ -126,6 +148,8 @@ For Okta, Auth0, Keycloak, Authentik, etc., choose **Custom** and supply:
 | `auth_url` | `https://kc.example.com/realms/main/protocol/openid-connect/auth` |
 | `token_url` | `https://kc.example.com/realms/main/protocol/openid-connect/token` |
 | `user_info_url` | `https://kc.example.com/realms/main/protocol/openid-connect/userinfo` |
+
+If the provider runs on a private network (a self-hosted Zitadel or Keycloak whose hostname resolves to `10.x`, `172.16–31.x` or `192.168.x`), list its address in [`server.outbound_allow_cidrs`](/whatomate/getting-started/configuration/), for example `outbound_allow_cidrs = ["192.168.10.5/32"]`. Otherwise sign-in fails with "Failed to authenticate with provider" or "Failed to get user information", and the server log says the private address is not allowed.
 
 Whatomate requests the `openid email profile` scopes and expects the userinfo response to contain at least one of: `sub` or `id`, plus `email`, plus `name` or `preferred_username`. Most OIDC providers return this out of the box.
 

@@ -352,10 +352,9 @@ func classifyChatButtons(buttons []map[string]any) (reply, cta []map[string]any)
 func (a *App) execChatPrompt(node *ChatNode, ctx *chatNodeCtx) (nodeOutcome, error) {
 	body := stringFromConfig(node.Config, "body", "message", "text")
 
-	// First entry for this prompt: either no unused inbound text, or we
-	// arrived immediately after another blocking node (e.g. Buttons)
-	// already consumed the click. In both cases ask the question and wait
-	// — never treat the prior button title as the prompt's answer.
+	// No input for this node → send prompt and wait. Input already consumed
+	// by an earlier blocking node in this run (e.g. a button click or the
+	// previous prompt's answer) is not ours, so this is a fresh entry too.
 	if ctx.consumed || ctx.userInput == "" {
 		if body == "" {
 			return nodeOutcome{}, fmt.Errorf("prompt node %q has no body configured", node.ID)
